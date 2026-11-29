@@ -18,6 +18,9 @@
     <Filter Include="Managers">
       <UniqueIdentifier>{c9363f86-f751-41cf-bf09-b716702bf409}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Utils">
+      <UniqueIdentifier>{573bc33d-0738-4154-b156-74fccc47f8eb}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp">
@@ -72,6 +75,9 @@
     </ClInclude>
     <ClInclude Include="Managers\AuthManager.h">
       <Filter>Managers</Filter>
+    </ClInclude>
+    <ClInclude Include="Utils\FileHandler.h">
+      <Filter>Utils</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

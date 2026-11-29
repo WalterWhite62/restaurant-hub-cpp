@@ -69,4 +69,30 @@ public:
     }
 
     int size() const { return items.size(); }
+
+    // ---------- for saving and loading ----------
+
+    // every item, cheapest first
+    std::vector<MenuItem> allItems() {
+        std::vector<MenuItem> result;
+        byPrice.inOrder([&](const std::pair<double, int>&, int& id) {
+            MenuItem* item = items.find(id);
+            if (item) result.push_back(*item);
+            });
+        return result;
+    }
+
+    int nextIdValue() const { return nextId; }
+
+    // insert an item with its saved id (the caller makes sure the id is not already used)
+    void loadItem(const MenuItem& item) {
+        items.insert(item.id, item);
+        byPrice.insert(std::pair<double, int>(item.price, item.id), item.id);
+        if (item.id >= nextId) nextId = item.id + 1;
+    }
+
+    // make sure new ids continue after the saved ones, even if the last items were deleted
+    void reserveIds(int next) {
+        if (next > nextId) nextId = next;
+    }
 };

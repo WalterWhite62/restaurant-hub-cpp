@@ -8,6 +8,7 @@
 #include "Managers/WaitlistManager.h"
 #include "Managers/PaymentManager.h"
 #include "Managers/AuthManager.h"
+#include "Utils/FileHandler.h"
 using namespace std;
 
 // ---------- input helpers (so bad input doesn't crash the program) ----------
@@ -62,9 +63,11 @@ void printMenu(MenuManager& menu) {
     menu.printByPrice();
 }
 
-// ---------- admin ----------
-
 void adminMenu(MenuManager& menu, AuthManager& auth) {
+    auto save = [&]() {
+        if (!FileHandler::saveMenu(menu)) cout << "Warning: could not save the menu to disk.\n";
+        };
+
     while (true) {
         cout << "\n--- ADMIN ---\n"
             << "1. Add menu item\n"
@@ -88,6 +91,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             else {
                 int id = menu.addItem(name, category, price);
                 cout << "Added with id " << id << ".\n";
+                save();
             }
         }
         else if (choice == 2) {
@@ -104,13 +108,27 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             printMenu(menu);
             int id = readInt("Item id: ");
             double price = readDouble("New price: ");
-            if (price <= 0) cout << "Price must be positive.\n";
-            else cout << (menu.updatePrice(id, price) ? "Price updated.\n" : "No such item.\n");
+            if (price <= 0) {
+                cout << "Price must be positive.\n";
+            }
+            else if (menu.updatePrice(id, price)) {
+                cout << "Price updated.\n";
+                save();
+            }
+            else {
+                cout << "No such item.\n";
+            }
         }
         else if (choice == 5) {
             printMenu(menu);
             int id = readInt("Item id to remove: ");
-            cout << (menu.removeItem(id) ? "Removed.\n" : "No such item.\n");
+            if (menu.removeItem(id)) {
+                cout << "Removed.\n";
+                save();
+            }
+            else {
+                cout << "No such item.\n";
+            }
         }
         else if (choice == 6) {
             string username = readLine("New username: ");
@@ -133,6 +151,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
         }
     }
 }
+       
 
 // ---------- waitlist (reached from the waiter menu) ----------
 
@@ -342,8 +361,6 @@ void cashierMenu(OrderManager& orders, PaymentManager& payments) {
     }
 }
 
-// ---------- main ----------
-
 int main() {
     cout << fixed << setprecision(2);
 
@@ -353,11 +370,20 @@ int main() {
     PaymentManager payments;
     AuthManager auth;
 
-    // a few starter items so the waiter has something to order
-    menu.addItem("Biryani", "Main", 500);
-    menu.addItem("Karahi", "Main", 300);
-    menu.addItem("Naan", "Bread", 50);
-    menu.addItem("Lassi", "Drink", 150);
+    int skipped = 0;
+    if (FileHandler::loadMenu(menu, skipped)) {
+        cout << "Loaded " << menu.size() << " menu item(s) from disk.\n";
+        if (skipped > 0) cout << "(" << skipped << " damaged line(s) were skipped.)\n";
+    }
+    else {
+        // first run: start with a few items, and save them
+        menu.addItem("Biryani", "Main", 500);
+        menu.addItem("Karahi", "Main", 300);
+        menu.addItem("Naan", "Bread", 50);
+        menu.addItem("Lassi", "Drink", 150);
+        FileHandler::saveMenu(menu);
+        cout << "No saved menu found, so starter items were added.\n";
+    }
 
     cout << "=== RESTAURANT HUB ===\n";
     int failedAttempts = 0;
