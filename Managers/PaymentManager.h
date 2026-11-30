@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+#include <vector>
 #include "../DataStructures/Stack.h"
 #include "../Models/Order.h"
 #include "../Models/Transaction.h"
@@ -44,6 +45,25 @@ public:
         while (!temp.isEmpty()) {
             history.push(temp.pop());
         }
+    }
+
+    // every transaction, oldest first (for saving); the stack is left as it was
+    std::vector<Transaction> allTransactions() {
+        std::vector<Transaction> newestFirst;
+        while (!history.isEmpty()) {
+            newestFirst.push_back(history.pop());
+        }
+        for (int i = (int)newestFirst.size() - 1; i >= 0; i--) {
+            history.push(newestFirst[i]);        // push the oldest first, so the newest ends on top
+        }
+        return std::vector<Transaction>(newestFirst.rbegin(), newestFirst.rend());
+    }
+
+    // put a saved transaction back (load them oldest first)
+    void loadTransaction(const Transaction& t) {
+        history.push(t);
+        revenue += t.total;
+        paymentCount++;
     }
 
     double totalRevenue() const { return revenue; }

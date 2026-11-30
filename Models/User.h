@@ -26,6 +26,8 @@ public:
     }
 
     const std::string& getUsername() const { return username; }
+    const std::string& getPassword() const { return password; }
     Role getRole() const { return role; }
     bool checkPassword(const std::string& attempt) const { return password == attempt; }
 };
+  

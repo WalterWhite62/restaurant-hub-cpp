@@ -55,16 +55,10 @@
     <ClInclude Include="Models\Customer.h">
       <Filter>Models</Filter>
     </ClInclude>
-    <ClInclude Include="User.h">
-      <Filter>Models</Filter>
-    </ClInclude>
     <ClInclude Include="Managers\MenuManager.h">
       <Filter>Managers</Filter>
     </ClInclude>
     <ClInclude Include="Managers\OrderManager.h">
-      <Filter>Managers</Filter>
-    </ClInclude>
-    <ClInclude Include="PaymentManager.h">
       <Filter>Managers</Filter>
     </ClInclude>
     <ClInclude Include="Models\Transaction.h">
@@ -78,6 +72,12 @@
     </ClInclude>
     <ClInclude Include="Utils\FileHandler.h">
       <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="Managers\PaymentManager.h">
+      <Filter>Managers</Filter>
+    </ClInclude>
+    <ClInclude Include="Models\User.h">
+      <Filter>Models</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

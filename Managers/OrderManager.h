@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+
 #include <string>
 #include "../DataStructures/DoublyLinkedList.h"
 #include "../DataStructures/Queue.h"
@@ -159,5 +160,33 @@ public:
         for (int i = 0; i < activeOrders.size(); i++) {
             std::cout << activeOrders.at(i) << std::endl;
         }
+    }
+    // ---------- for saving and loading ----------
+
+    // every active order, in the order they were submitted
+    std::vector<Order> allActiveOrders() {
+        std::vector<Order> result;
+        for (int i = 0; i < activeOrders.size(); i++) {
+            result.push_back(activeOrders.at(i));
+        }
+        return result;
+    }
+
+    int nextOrderIdValue() const { return nextOrderId; }
+
+    // put a saved order back; pending orders rejoin the kitchen queue in saved order
+    bool loadActiveOrder(const Order& order) {
+        if (order.isEmpty() || indexOf(order.getId()) != -1) return false;
+        activeOrders.pushBack(order);
+        if (order.getStatus() == OrderStatus::PENDING) {
+            kitchenQueue.enqueue(order.getId());
+        }
+        if (order.getId() >= nextOrderId) nextOrderId = order.getId() + 1;
+        return true;
+    }
+
+    // make sure new ids continue after the saved ones
+    void reserveOrderIds(int next) {
+        if (next > nextOrderId) nextOrderId = next;
     }
 };

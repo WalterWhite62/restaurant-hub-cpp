@@ -1,6 +1,7 @@
 #pragma once
 #include <iostream>
 #include <string>
+#include <vector>
 #include "../DataStructures/CircularLinkedList.h"
 #include "../Models/Customer.h"
 
@@ -49,6 +50,17 @@ public:
             std::cout << (i + 1) << ". " << waitlist.front() << std::endl;
             waitlist.rotate();
         }
+    }
+
+    // every customer, front of the line first (for saving)
+    std::vector<Customer> allCustomers() {
+        std::vector<Customer> result;
+        int n = waitlist.size();
+        for (int i = 0; i < n; i++) {
+            result.push_back(waitlist.front());
+            waitlist.rotate();
+        }
+        return result;
     }
 
     int size() const { return waitlist.size(); }

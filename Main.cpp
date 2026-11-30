@@ -63,6 +63,22 @@ void printMenu(MenuManager& menu) {
     menu.printByPrice();
 }
 
+// ---------- saving after a change ----------
+
+void persistOrders(OrderManager& orders) {
+    if (!FileHandler::saveOrders(orders)) cout << "Warning: could not save orders to disk.\n";
+}
+
+void persistWaitlist(WaitlistManager& waitlist) {
+    if (!FileHandler::saveWaitlist(waitlist)) cout << "Warning: could not save the waitlist to disk.\n";
+}
+
+void persistPayments(PaymentManager& payments) {
+    if (!FileHandler::saveTransactions(payments)) cout << "Warning: could not save payments to disk.\n";
+}
+
+// ---------- admin ----------
+
 void adminMenu(MenuManager& menu, AuthManager& auth) {
     auto save = [&]() {
         if (!FileHandler::saveMenu(menu)) cout << "Warning: could not save the menu to disk.\n";
@@ -141,9 +157,13 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             else {
                 Role role = (r == 1) ? Role::ADMIN : (r == 2) ? Role::WAITER
                     : (r == 3) ? Role::CHEF : Role::CASHIER;
-                cout << (auth.addUser(username, password, role)
-                    ? "Account created.\n"
-                    : "Could not create it (empty fields, or that username already exists).\n");
+                if (auth.addUser(username, password, role)) {
+                    cout << "Account created.\n";
+                    if (!FileHandler::saveUsers(auth)) cout << "Warning: could not save accounts to disk.\n";
+                }
+                else {
+                    cout << "Could not create it (empty fields, a '|' character, or that username already exists).\n";
+                }
             }
         }
         else {
@@ -151,7 +171,6 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
         }
     }
 }
-       
 
 // ---------- waitlist (reached from the waiter menu) ----------
 
@@ -171,8 +190,13 @@ void waitlistMenu(WaitlistManager& waitlist) {
         if (choice == 1) {
             string name = readLine("Customer name: ");
             int size = readInt("Party size: ");
-            cout << (waitlist.addCustomer(name, size) ? "Added to the waitlist.\n"
-                : "A name and a party size of at least 1 are required.\n");
+            if (waitlist.addCustomer(name, size)) {
+                cout << "Added to the waitlist.\n";
+                persistWaitlist(waitlist);
+            }
+            else {
+                cout << "A name and a party size of at least 1 are required.\n";
+            }
         }
         else if (choice == 2) {
             if (waitlist.size() == 0) cout << "The waitlist is empty.\n";
@@ -180,19 +204,35 @@ void waitlistMenu(WaitlistManager& waitlist) {
         }
         else if (choice == 3) {
             Customer seated;
-            if (waitlist.seatNext(seated)) cout << "Seat: " << seated << "\n";
-            else cout << "The waitlist is empty.\n";
+            if (waitlist.seatNext(seated)) {
+                cout << "Seat: " << seated << "\n";
+                persistWaitlist(waitlist);
+            }
+            else {
+                cout << "The waitlist is empty.\n";
+            }
         }
         else if (choice == 4) {
-            cout << (waitlist.skipNext() ? "Moved to the back.\n" : "Need at least 2 customers to skip.\n");
+            if (waitlist.skipNext()) {
+                cout << "Moved to the back.\n";
+                persistWaitlist(waitlist);
+            }
+            else {
+                cout << "Need at least 2 customers to skip.\n";
+            }
         }
         else if (choice == 5) {
             if (waitlist.size() == 0) { cout << "The waitlist is empty.\n"; continue; }
             waitlist.print();
             int position = readInt("Position to remove: ");
             Customer removed;
-            if (waitlist.removeAt(position, removed)) cout << "Removed " << removed << ".\n";
-            else cout << "No customer at that position.\n";
+            if (waitlist.removeAt(position, removed)) {
+                cout << "Removed " << removed << ".\n";
+                persistWaitlist(waitlist);
+            }
+            else {
+                cout << "No customer at that position.\n";
+            }
         }
         else {
             cout << "Invalid choice.\n";
@@ -254,8 +294,13 @@ void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitli
         }
         else if (choice == 7) {
             int id = orders.submitOrder();
-            if (id == -1) cout << "Nothing to submit (start an order and add items first).\n";
-            else cout << "Order #" << id << " sent to the kitchen.\n";
+            if (id == -1) {
+                cout << "Nothing to submit (start an order and add items first).\n";
+            }
+            else {
+                cout << "Order #" << id << " sent to the kitchen.\n";
+                persistOrders(orders);
+            }
         }
         else if (choice == 8) {
             if (orders.activeCount() == 0) cout << "No active orders.\n";
@@ -291,11 +336,18 @@ void chefMenu(OrderManager& orders) {
             else {
                 cout << "Now preparing:\n";
                 printOrderDetails(*orders.getOrder(id));
+                persistOrders(orders);
             }
         }
         else if (choice == 2) {
             int id = readInt("Order id: ");
-            cout << (orders.markReady(id) ? "Marked as ready.\n" : "That order is not being prepared.\n");
+            if (orders.markReady(id)) {
+                cout << "Marked as ready.\n";
+                persistOrders(orders);
+            }
+            else {
+                cout << "That order is not being prepared.\n";
+            }
         }
         else if (choice == 3) {
             cout << orders.kitchenQueueSize() << " order(s) waiting.\n";
@@ -342,6 +394,8 @@ void cashierMenu(OrderManager& orders, PaymentManager& payments) {
                 cout << "Payment accepted. Change: " << receipt.change << "\n";
                 Order finished;
                 orders.removeOrder(id, finished);        // the order leaves the active list
+                persistPayments(payments);               // record the money first,
+                persistOrders(orders);                   // then update the order list
             }
             else {
                 cout << "That is not enough to cover the total.\n";
@@ -361,6 +415,8 @@ void cashierMenu(OrderManager& orders, PaymentManager& payments) {
     }
 }
 
+// ---------- main ----------
+
 int main() {
     cout << fixed << setprecision(2);
 
@@ -370,6 +426,7 @@ int main() {
     PaymentManager payments;
     AuthManager auth;
 
+    // menu
     int skipped = 0;
     if (FileHandler::loadMenu(menu, skipped)) {
         cout << "Loaded " << menu.size() << " menu item(s) from disk.\n";
@@ -385,7 +442,32 @@ int main() {
         cout << "No saved menu found, so starter items were added.\n";
     }
 
-    cout << "=== RESTAURANT HUB ===\n";
+    // staff accounts
+    int skippedUsers = 0;
+    if (!FileHandler::loadUsers(auth, skippedUsers) || auth.userCount() == 0) {
+        auth.addStarterAccounts();                 // first run: create the four starter accounts
+        FileHandler::saveUsers(auth);
+        cout << "No saved accounts found, so starter accounts were created.\n";
+    }
+    else {
+        cout << "Loaded " << auth.userCount() << " account(s) from disk.\n";
+        if (skippedUsers > 0) cout << "(" << skippedUsers << " damaged line(s) were skipped.)\n";
+    }
+
+    // the service itself: orders, waitlist and payments (nothing to report on a first run)
+    int skippedOrders = 0, skippedWaitlist = 0, skippedPayments = 0;
+    bool hadOrders = FileHandler::loadOrders(orders, skippedOrders);
+    bool hadWaitlist = FileHandler::loadWaitlist(waitlist, skippedWaitlist);
+    bool hadPayments = FileHandler::loadTransactions(payments, skippedPayments);
+    if (hadOrders || hadWaitlist || hadPayments) {
+        cout << "Restored " << orders.activeCount() << " active order(s), "
+            << waitlist.size() << " waiting customer(s) and "
+            << payments.count() << " payment(s) from disk.\n";
+        int damaged = skippedOrders + skippedWaitlist + skippedPayments;
+        if (damaged > 0) cout << "(" << damaged << " damaged line(s) were skipped.)\n";
+    }
+
+    cout << "\n=== RESTAURANT HUB ===\n";
     int failedAttempts = 0;
 
     while (true) {
