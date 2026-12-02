@@ -9,6 +9,7 @@
 #include "Managers/PaymentManager.h"
 #include "Managers/AuthManager.h"
 #include "Utils/FileHandler.h"
+#include "Utils/Database.h"
 using namespace std;
 
 // ---------- input helpers (so bad input doesn't crash the program) ----------
@@ -425,6 +426,26 @@ int main() {
     WaitlistManager waitlist;
     PaymentManager payments;
     AuthManager auth;
+
+    // database: open it, make sure the tables exist, and list them
+    try {
+        FileHandler::ensureDataDir();
+        Database db("data/restauranthub.db");
+        initializeSchema(db);
+        cout << "Database ready: SQLite " << sqlite3_libversion()
+            << ", schema version " << db.userVersion() << ".\n";
+
+        Statement tables(db.handle(),
+            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
+        cout << "Tables:";
+        while (tables.step()) cout << " " << tables.columnText(0);
+        cout << "\n";
+    }
+    catch (const exception& e) {
+        cout << "Database error: " << e.what() << "\n";
+    }
+
+
 
     // menu
     int skipped = 0;
