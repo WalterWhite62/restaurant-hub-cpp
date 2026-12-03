@@ -143,8 +143,10 @@
     <ClInclude Include="Models\Order.h" />
     <ClInclude Include="Models\Transaction.h" />
     <ClInclude Include="Models\User.h" />
+    <ClInclude Include="Reports.h" />
     <ClInclude Include="ThirdParty\sqlite\sqlite3.h" />
     <ClInclude Include="Utils\Database.h" />
+    <ClInclude Include="Utils\DbStore.h" />
     <ClInclude Include="Utils\FileHandler.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

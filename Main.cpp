@@ -2,6 +2,7 @@
 #include <iomanip>
 #include <string>
 #include <vector>
+#include <functional>
 #include <cstdlib>
 #include "Managers/MenuManager.h"
 #include "Managers/OrderManager.h"
@@ -9,7 +10,8 @@
 #include "Managers/PaymentManager.h"
 #include "Managers/AuthManager.h"
 #include "Utils/FileHandler.h"
-#include "Utils/Database.h"
+#include "Utils/DbStore.h"
+#include "Utils/Reports.h"
 using namespace std;
 
 // ---------- input helpers (so bad input doesn't crash the program) ----------
@@ -64,27 +66,58 @@ void printMenu(MenuManager& menu) {
     menu.printByPrice();
 }
 
-// ---------- saving after a change ----------
-
-void persistOrders(OrderManager& orders) {
-    if (!FileHandler::saveOrders(orders)) cout << "Warning: could not save orders to disk.\n";
+// run a database update, and report (instead of crashing) if it fails
+void saveToDb(const function<void()>& update) {
+    try {
+        update();
+    }
+    catch (const exception& e) {
+        cout << "Warning: the change was not saved to the database (" << e.what() << ").\n";
+    }
 }
 
-void persistWaitlist(WaitlistManager& waitlist) {
-    if (!FileHandler::saveWaitlist(waitlist)) cout << "Warning: could not save the waitlist to disk.\n";
+
+
+// ---------- reports (SQL queries, reached from the admin menu) ----------
+
+void reportsMenu(Database& db) {
+    while (true) {
+        cout << "\n--- REPORTS ---\n"
+            << "1. Summary\n"
+            << "2. Best sellers\n"
+            << "3. Sales by category\n"
+            << "4. Revenue by day\n"
+            << "5. Busiest hours\n"
+            << "6. Look up an order\n"
+            << "0. Back\n";
+        int choice = readInt("Choose: ");
+
+        if (choice == 0) return;
+
+        try {
+            if (choice == 1) Reports::summary(db);
+            else if (choice == 2) Reports::bestSellers(db, 5);
+            else if (choice == 3) Reports::salesByCategory(db);
+            else if (choice == 4) Reports::revenueByDay(db, 14);
+            else if (choice == 5) Reports::busiestHours(db, 5);
+            else if (choice == 6) Reports::lookupOrder(db, readInt("Order id: "));
+            else cout << "Invalid choice.\n";
+        }
+        catch (const exception& e) {
+            cout << "The report failed: " << e.what() << "\n";
+        }
+    }
 }
 
-void persistPayments(PaymentManager& payments) {
-    if (!FileHandler::saveTransactions(payments)) cout << "Warning: could not save payments to disk.\n";
-}
+
+
+
+
+
 
 // ---------- admin ----------
 
-void adminMenu(MenuManager& menu, AuthManager& auth) {
-    auto save = [&]() {
-        if (!FileHandler::saveMenu(menu)) cout << "Warning: could not save the menu to disk.\n";
-        };
-
+void adminMenu(MenuManager& menu, AuthManager& auth, Database& db) {
     while (true) {
         cout << "\n--- ADMIN ---\n"
             << "1. Add menu item\n"
@@ -93,6 +126,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             << "4. Update a price\n"
             << "5. Remove an item\n"
             << "6. Add a staff account\n"
+            << "7. Reports\n"
             << "0. Log out\n";
         int choice = readInt("Choose: ");
 
@@ -108,7 +142,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             else {
                 int id = menu.addItem(name, category, price);
                 cout << "Added with id " << id << ".\n";
-                save();
+                saveToDb([&]() { DbStore::insertMenuItem(db, *menu.getItem(id), menu.nextIdValue()); });
             }
         }
         else if (choice == 2) {
@@ -130,7 +164,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             }
             else if (menu.updatePrice(id, price)) {
                 cout << "Price updated.\n";
-                save();
+                saveToDb([&]() { DbStore::updateMenuPrice(db, id, price); });
             }
             else {
                 cout << "No such item.\n";
@@ -141,7 +175,7 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
             int id = readInt("Item id to remove: ");
             if (menu.removeItem(id)) {
                 cout << "Removed.\n";
-                save();
+                saveToDb([&]() { DbStore::deleteMenuItem(db, id); });
             }
             else {
                 cout << "No such item.\n";
@@ -160,12 +194,15 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
                     : (r == 3) ? Role::CHEF : Role::CASHIER;
                 if (auth.addUser(username, password, role)) {
                     cout << "Account created.\n";
-                    if (!FileHandler::saveUsers(auth)) cout << "Warning: could not save accounts to disk.\n";
+                    saveToDb([&]() { DbStore::insertUser(db, User(username, password, role)); });
                 }
                 else {
                     cout << "Could not create it (empty fields, a '|' character, or that username already exists).\n";
                 }
             }
+        }
+        else if (choice == 7) {
+            reportsMenu(db);
         }
         else {
             cout << "Invalid choice.\n";
@@ -173,9 +210,11 @@ void adminMenu(MenuManager& menu, AuthManager& auth) {
     }
 }
 
+
+
 // ---------- waitlist (reached from the waiter menu) ----------
 
-void waitlistMenu(WaitlistManager& waitlist) {
+void waitlistMenu(WaitlistManager& waitlist, Database& db) {
     while (true) {
         cout << "\n--- WAITLIST ---\n"
             << "1. Add a customer\n"
@@ -193,7 +232,7 @@ void waitlistMenu(WaitlistManager& waitlist) {
             int size = readInt("Party size: ");
             if (waitlist.addCustomer(name, size)) {
                 cout << "Added to the waitlist.\n";
-                persistWaitlist(waitlist);
+                saveToDb([&]() { DbStore::saveWaitlist(db, waitlist); });
             }
             else {
                 cout << "A name and a party size of at least 1 are required.\n";
@@ -207,7 +246,7 @@ void waitlistMenu(WaitlistManager& waitlist) {
             Customer seated;
             if (waitlist.seatNext(seated)) {
                 cout << "Seat: " << seated << "\n";
-                persistWaitlist(waitlist);
+                saveToDb([&]() { DbStore::saveWaitlist(db, waitlist); });
             }
             else {
                 cout << "The waitlist is empty.\n";
@@ -216,7 +255,7 @@ void waitlistMenu(WaitlistManager& waitlist) {
         else if (choice == 4) {
             if (waitlist.skipNext()) {
                 cout << "Moved to the back.\n";
-                persistWaitlist(waitlist);
+                saveToDb([&]() { DbStore::saveWaitlist(db, waitlist); });
             }
             else {
                 cout << "Need at least 2 customers to skip.\n";
@@ -229,7 +268,7 @@ void waitlistMenu(WaitlistManager& waitlist) {
             Customer removed;
             if (waitlist.removeAt(position, removed)) {
                 cout << "Removed " << removed << ".\n";
-                persistWaitlist(waitlist);
+                saveToDb([&]() { DbStore::saveWaitlist(db, waitlist); });
             }
             else {
                 cout << "No customer at that position.\n";
@@ -243,7 +282,7 @@ void waitlistMenu(WaitlistManager& waitlist) {
 
 // ---------- waiter ----------
 
-void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitlist) {
+void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitlist, Database& db) {
     while (true) {
         cout << "\n--- WAITER ---\n"
             << "1. Start a new order\n"
@@ -300,7 +339,7 @@ void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitli
             }
             else {
                 cout << "Order #" << id << " sent to the kitchen.\n";
-                persistOrders(orders);
+                saveToDb([&]() { DbStore::insertOrder(db, *orders.getOrder(id)); });
             }
         }
         else if (choice == 8) {
@@ -308,7 +347,7 @@ void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitli
             else orders.printActive();
         }
         else if (choice == 9) {
-            waitlistMenu(waitlist);
+            waitlistMenu(waitlist, db);
         }
         else {
             cout << "Invalid choice.\n";
@@ -318,7 +357,7 @@ void waiterMenu(MenuManager& menu, OrderManager& orders, WaitlistManager& waitli
 
 // ---------- chef ----------
 
-void chefMenu(OrderManager& orders) {
+void chefMenu(OrderManager& orders, Database& db) {
     while (true) {
         cout << "\n--- CHEF ---\n"
             << "1. Start the next order in the queue\n"
@@ -337,14 +376,14 @@ void chefMenu(OrderManager& orders) {
             else {
                 cout << "Now preparing:\n";
                 printOrderDetails(*orders.getOrder(id));
-                persistOrders(orders);
+                saveToDb([&]() { DbStore::updateOrderStatus(db, id, OrderStatus::PREPARING); });
             }
         }
         else if (choice == 2) {
             int id = readInt("Order id: ");
             if (orders.markReady(id)) {
                 cout << "Marked as ready.\n";
-                persistOrders(orders);
+                saveToDb([&]() { DbStore::updateOrderStatus(db, id, OrderStatus::READY); });
             }
             else {
                 cout << "That order is not being prepared.\n";
@@ -361,7 +400,7 @@ void chefMenu(OrderManager& orders) {
 
 // ---------- cashier ----------
 
-void cashierMenu(OrderManager& orders, PaymentManager& payments) {
+void cashierMenu(OrderManager& orders, PaymentManager& payments, Database& db) {
     while (true) {
         cout << "\n--- CASHIER ---\n"
             << "1. Take a payment\n"
@@ -395,8 +434,8 @@ void cashierMenu(OrderManager& orders, PaymentManager& payments) {
                 cout << "Payment accepted. Change: " << receipt.change << "\n";
                 Order finished;
                 orders.removeOrder(id, finished);        // the order leaves the active list
-                persistPayments(payments);               // record the money first,
-                persistOrders(orders);                   // then update the order list
+                // the payment and the order's "Paid" status are saved as one unit
+                saveToDb([&]() { DbStore::recordPayment(db, receipt); });
             }
             else {
                 cout << "That is not enough to cover the total.\n";
@@ -416,76 +455,86 @@ void cashierMenu(OrderManager& orders, PaymentManager& payments) {
     }
 }
 
-// ---------- main ----------
+// ---------- the application ----------
 
-int main() {
-    cout << fixed << setprecision(2);
-
+int runApp(Database& db) {
     MenuManager menu;
     OrderManager orders;
     WaitlistManager waitlist;
     PaymentManager payments;
     AuthManager auth;
 
-    // database: open it, make sure the tables exist, and list them
-    try {
-        FileHandler::ensureDataDir();
-        Database db("data/restauranthub.db");
-        initializeSchema(db);
-        cout << "Database ready: SQLite " << sqlite3_libversion()
-            << ", schema version " << db.userVersion() << ".\n";
+    cout << "Database ready (SQLite " << sqlite3_libversion() << ").\n";
 
-        Statement tables(db.handle(),
-            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
-        cout << "Tables:";
-        while (tables.step()) cout << " " << tables.columnText(0);
-        cout << "\n";
-    }
-    catch (const exception& e) {
-        cout << "Database error: " << e.what() << "\n";
-    }
-
-
-
-    // menu
-    int skipped = 0;
-    if (FileHandler::loadMenu(menu, skipped)) {
-        cout << "Loaded " << menu.size() << " menu item(s) from disk.\n";
-        if (skipped > 0) cout << "(" << skipped << " damaged line(s) were skipped.)\n";
+    // ----- menu: from the database, importing the old menu.dat the first time -----
+    if (DbStore::getMeta(db, "menu_initialized", "") != "1") {
+        int skipped = 0;
+        if (FileHandler::loadMenu(menu, skipped) && menu.size() > 0) {
+            cout << "Importing " << menu.size() << " menu item(s) from data/menu.dat into the database.\n";
+        }
+        else {
+            menu.addItem("Biryani", "Main", 500);
+            menu.addItem("Karahi", "Main", 300);
+            menu.addItem("Naan", "Bread", 50);
+            menu.addItem("Lassi", "Drink", 150);
+            cout << "New database, so starter menu items were added.\n";
+        }
+        DbStore::saveAllMenu(db, menu);
+        DbStore::retireOldFile("data/menu.dat");
     }
     else {
-        // first run: start with a few items, and save them
-        menu.addItem("Biryani", "Main", 500);
-        menu.addItem("Karahi", "Main", 300);
-        menu.addItem("Naan", "Bread", 50);
-        menu.addItem("Lassi", "Drink", 150);
-        FileHandler::saveMenu(menu);
-        cout << "No saved menu found, so starter items were added.\n";
+        int loaded = DbStore::loadMenu(db, menu);
+        cout << "Loaded " << loaded << " menu item(s) from the database.\n";
     }
 
-    // staff accounts
-    int skippedUsers = 0;
-    if (!FileHandler::loadUsers(auth, skippedUsers) || auth.userCount() == 0) {
-        auth.addStarterAccounts();                 // first run: create the four starter accounts
-        FileHandler::saveUsers(auth);
-        cout << "No saved accounts found, so starter accounts were created.\n";
+    // ----- staff accounts: the same idea -----
+    if (DbStore::getMeta(db, "users_initialized", "") != "1") {
+        int skipped = 0;
+        if (FileHandler::loadUsers(auth, skipped) && auth.userCount() > 0) {
+            cout << "Importing " << auth.userCount() << " account(s) from data/users.dat into the database.\n";
+        }
+        else {
+            auth.addStarterAccounts();
+            cout << "New database, so starter accounts were created.\n";
+        }
+        DbStore::saveAllUsers(db, auth);
+        DbStore::retireOldFile("data/users.dat");
     }
     else {
-        cout << "Loaded " << auth.userCount() << " account(s) from disk.\n";
-        if (skippedUsers > 0) cout << "(" << skippedUsers << " damaged line(s) were skipped.)\n";
+        int loaded = DbStore::loadUsers(db, auth);
+        cout << "Loaded " << loaded << " account(s) from the database.\n";
+        if (auth.userCount() == 0) {                // never leave the system without a way in
+            auth.addStarterAccounts();
+            DbStore::saveAllUsers(db, auth);
+            cout << "No usable accounts were found, so the starter accounts were recreated.\n";
+        }
     }
 
-    // the service itself: orders, waitlist and payments (nothing to report on a first run)
-    int skippedOrders = 0, skippedWaitlist = 0, skippedPayments = 0;
-    bool hadOrders = FileHandler::loadOrders(orders, skippedOrders);
-    bool hadWaitlist = FileHandler::loadWaitlist(waitlist, skippedWaitlist);
-    bool hadPayments = FileHandler::loadTransactions(payments, skippedPayments);
-    if (hadOrders || hadWaitlist || hadPayments) {
-        cout << "Restored " << orders.activeCount() << " active order(s), "
-            << waitlist.size() << " waiting customer(s) and "
-            << payments.count() << " payment(s) from disk.\n";
-        int damaged = skippedOrders + skippedWaitlist + skippedPayments;
-        if (damaged > 0) cout << "(" << damaged << " damaged line(s) were skipped.)\n";
+    // ----- orders, waitlist and payments: from the database, importing the old .dat files once -----
+    if (DbStore::getMeta(db, "service_initialized", "") != "1") {
+        int skippedOrders = 0, skippedWaitlist = 0, skippedPayments = 0;
+        bool hadOrders = FileHandler::loadOrders(orders, skippedOrders);
+        bool hadWaitlist = FileHandler::loadWaitlist(waitlist, skippedWaitlist);
+        bool hadPayments = FileHandler::loadTransactions(payments, skippedPayments);
+        if (hadOrders || hadWaitlist || hadPayments) {
+            cout << "Importing " << orders.activeCount() << " active order(s), "
+                << waitlist.size() << " waiting customer(s) and "
+                << payments.count() << " payment(s) from the old data files into the database.\n";
+        }
+        DbStore::importService(db, orders, waitlist, payments);
+        DbStore::retireOldFile("data/orders.dat");
+        DbStore::retireOldFile("data/waitlist.dat");
+        DbStore::retireOldFile("data/transactions.dat");
+    }
+    else {
+        int activeCount = DbStore::loadActiveOrders(db, orders);
+        int waitingCount = DbStore::loadWaitlist(db, waitlist);
+        int paymentCount = DbStore::loadPayments(db, payments);
+        if (activeCount + waitingCount + paymentCount > 0) {
+            cout << "Restored " << activeCount << " active order(s), "
+                << waitingCount << " waiting customer(s) and "
+                << paymentCount << " payment(s) from the database.\n";
+        }
     }
 
     cout << "\n=== RESTAURANT HUB ===\n";
@@ -511,15 +560,35 @@ int main() {
         failedAttempts = 0;
         cout << "\nWelcome, " << user.getUsername() << " (" << roleToString(user.getRole()) << ").\n";
 
-        switch (user.getRole()) {
-        case Role::ADMIN:   adminMenu(menu, auth); break;
-        case Role::WAITER:  waiterMenu(menu, orders, waitlist); break;
-        case Role::CHEF:    chefMenu(orders); break;
-        case Role::CASHIER: cashierMenu(orders, payments); break;
+        try {
+            switch (user.getRole()) {
+            case Role::ADMIN:   adminMenu(menu, auth, db); break;
+            case Role::WAITER:  waiterMenu(menu, orders, waitlist, db); break;
+            case Role::CHEF:    chefMenu(orders, db); break;
+            case Role::CASHIER: cashierMenu(orders, payments, db); break;
+            }
+        }
+        catch (const exception& e) {
+            cout << "\nUnexpected error: " << e.what() << "\n";
         }
         cout << "\nLogged out.\n";
     }
 
     cout << "Goodbye!\n";
     return 0;
+}
+
+int main() {
+    cout << fixed << setprecision(2);
+    FileHandler::ensureDataDir();
+
+    try {
+        Database db("data/restauranthub.db");
+        initializeSchema(db);
+        return runApp(db);
+    }
+    catch (const exception& e) {
+        cout << "Fatal database error: " << e.what() << "\n";
+        return 1;
+    }
 }

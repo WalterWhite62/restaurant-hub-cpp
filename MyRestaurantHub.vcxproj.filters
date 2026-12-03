@@ -88,6 +88,12 @@
     <ClInclude Include="ThirdParty\sqlite\sqlite3.h">
       <Filter>ThirdParty</Filter>
     </ClInclude>
+    <ClInclude Include="Utils\DbStore.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="Reports.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="Utils\Database.h">
       <Filter>Utils</Filter>
     </ClInclude>
